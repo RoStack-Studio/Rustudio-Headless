@@ -28,6 +28,8 @@ jobs:
       - run: cargo build --release --locked && mkdir -p dist && cp target/release/rustudio dist/rustudio
       - name: Headless API smoke test
         run: python3 headless/smoke.py target/release/rustudio
+      # Image names must be lowercase (github.repository keeps the owner's capitals).
+      - run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
       - if: github.event_name != 'pull_request'
         uses: docker/setup-buildx-action@v3
       - if: github.event_name != 'pull_request'
@@ -44,7 +46,7 @@ jobs:
           build-args: BIN_FROM=prebuilt
           push: true
           tags: |
-            ghcr.io/${{ github.repository }}:main
-            ghcr.io/${{ github.repository }}:${{ github.sha }}
+            ${{ env.IMAGE }}:main
+            ${{ env.IMAGE }}:${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
