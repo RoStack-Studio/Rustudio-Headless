@@ -28,7 +28,9 @@ jobs:
   # Checks and tests run for branches and pull requests. A v* tag points at a
   # commit main already tested and built, so its run only publishes those artifacts.
   check:
-    if: ${{ !startsWith(github.ref, 'refs/tags/') && (github.repository == 'rippelz/rustudio' || github.event_name != 'push' || github.ref == 'refs/heads/main') }}
+    # Headless fork: pull requests only. A push to main is already compiled and smoke-tested by
+    # headless-image.yml, so checking it here too was the same build twice.
+    if: ${{ !startsWith(github.ref, 'refs/tags/') && (github.repository == 'rippelz/rustudio' || github.event_name != 'push') }}
     timeout-minutes: 55
     strategy:
       fail-fast: false
