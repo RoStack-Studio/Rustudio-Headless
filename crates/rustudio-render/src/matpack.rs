@@ -869,6 +869,15 @@ pub fn enabled() -> bool {
     !PACKS_OFF.load(Ordering::Relaxed)
 }
 
+/// Packs asked for and not yet loaded or failed (headless fork: `--serve`
+/// screenshots wait for them, as a window would keep drawing until they land).
+pub fn pending() -> usize {
+    let s = store();
+    let queued = s.queue.lock().expect("material queue").len();
+    let states = s.states.lock().expect("material states");
+    queued.max(states.values().filter(|v| matches!(v, State::Pending)).count())
+}
+
 /// Changes whenever a pack finished loading or failed.
 pub fn generation() -> u64 {
     store().generation.load(Ordering::Relaxed)

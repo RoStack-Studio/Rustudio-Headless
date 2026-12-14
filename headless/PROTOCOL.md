@@ -105,6 +105,18 @@ things together: rustudio's code, the API dump and the Studio content.
 Without network a container still runs, but avatars (meshes, clothing) and other
 assets come from Roblox's CDN, so the character is invisible offline.
 
+Outside the image (no `RUSTUDIO_NO_STUDIO_FETCH`), `--serve` installs that
+content itself on first run, before the ready line (about 30 s), as the
+desktop app does; `RUSTUDIO_STUDIO_VERSION` picks the build.
+
+## Screenshots
+
+A `screenshot` draws until what the picture needs has landed (downloads,
+texture decodes, material and terrain texture packs, the sky and light grid),
+at most `wait_assets` seconds, so the first picture of a place is complete.
+Quality is pinned at level 21 (full) so pictures don't depend on how fast the
+machine is; `RUSTUDIO_AUTO_QUALITY_LEVEL=1…21` picks another level.
+
 ## `input` (headless fork)
 
 `{"cmd":"input","steps":[{"key":"W","hold":1.5},{"key":"Space","at":0.5},{"click":[640,360]},{"type":"hi"},{"wheel":-2},{"move":[dx,dy]}]}`

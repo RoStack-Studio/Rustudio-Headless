@@ -35,8 +35,24 @@ pub fn serve() -> i32 {
     unsafe {
         libc::mallopt(libc::M_ARENA_MAX, 2);
     }
+    // Screenshots must not depend on how fast this machine drew the frames
+    // before them: automatic quality (crates/rustudio-render/src/quality.rs)
+    // adapts to measured frame times, so a session pins it, at full quality
+    // unless RUSTUDIO_AUTO_QUALITY_LEVEL (1-21) says otherwise.
+    if std::env::var_os("RUSTUDIO_AUTO_QUALITY_LEVEL").is_none() {
+        std::env::set_var("RUSTUDIO_AUTO_QUALITY_LEVEL", "21");
+    }
     let mut out = protocol_stdout();
     save_guard::install();
+    // Studio's built-in content (sky, material and terrain textures, default
+    // character, fonts) on first run, as the desktop app downloads it, but
+    // before the ready line so no picture or Play ever starts without it.
+    // The Docker image bakes it in and sets RUSTUDIO_NO_STUDIO_FETCH.
+    if rustudio_core::studio_content::installed().is_none() && std::env::var_os("RUSTUDIO_NO_STUDIO_FETCH").is_none() {
+        if let Err(e) = rustudio_core::studio_content::install(&|m| eprintln!("studio content: {m}")) {
+            eprintln!("studio content: {e} (continuing without it)");
+        }
+    }
     let t0 = Instant::now();
     let mut s = match Session::new() {
         Ok(s) => s,
@@ -176,7 +192,10 @@ impl Session {
         self.adapter = Some(format!("{} ({:?})", info.name, info.backend));
         rustudio_render::gpu_health::watch(&rs.adapter, &rs.device);
         let caps = rustudio_render::gpu_caps::GpuCaps::of_adapter(&rs.adapter, &rs.device);
+        // As Game::new does for a window: weak-GPU mode, the driver's pipeline
+        // cache. (Automatic quality is private to Game; it starts at its default.)
         rustudio_core::rustudio_settings::set_weak_gpu(rustudio_render::gpu_caps::decide_lowend(&caps));
+        rustudio_render::pipeline_cache::init(&rs.device, &rs.adapter.get_info(), rustudio_core::assets::cache_dir());
         self.ed.game.renderer = Some(Box::new(rustudio_render::render::Renderer::with_caps(&rs.device, &rs.queue, &caps)));
         self.ed.game.render_state = Some(rs.clone());
         self.ed.harness.run.no_render = false;
@@ -469,8 +488,10 @@ impl Session {
                 let h = cmd["height"].as_u64().unwrap_or(720).clamp(16, 4096) as u32;
                 self.size = [w, h];
                 self.ensure_gpu()?;
-                self.wait_loaded(Duration::from_secs(cmd["wait_assets"].as_f64().unwrap_or(15.0) as u64));
-                let rgba = self.render()?;
+                let limit = Duration::from_secs_f64(cmd["wait_assets"].as_f64().unwrap_or(15.0).clamp(0.0, 300.0));
+                let t = Instant::now();
+                self.wait_loaded(limit);
+                let rgba = self.render(limit.saturating_sub(t.elapsed()))?;
                 let img = egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &rgba);
                 crate::app::save_png(&img, &path)?;
                 Ok(json!({"ok": true, "path": path, "width": w, "height": h}))
@@ -712,32 +733,9 @@ impl Session {
         let ed = &mut self.ed;
         ctx.run_ui(raw, |ui| {
             ed.game.frame_no += 1;
-            for (err, m) in rustudio_core::studio_content::take_messages() {
-                if err { ed.error(m) } else { ed.info(m) }
-            }
-            ed.game.assets.set_client(ed.game.account.shared_client());
-            let done = ed.game.assets.poll();
-            if ed.game.textures.poll_decoded() {
-                ed.game.asset_gen += 1;
-            }
-            if !done.is_empty() {
-                ed.game.meshes.retry(&done);
-                ed.game.textures.retry(&done);
-                ed.game.asset_gen += 1;
-            }
-            let mat_gen = rustudio_render::matpack::generation();
-            if mat_gen != ed.game.material_gen {
-                ed.game.material_gen = mat_gen;
-                ed.game.asset_gen += 1;
-            }
-            let wrap_gen = rustudio_render::wrap::generation();
-            if wrap_gen != ed.game.wrap_gen {
-                ed.game.wrap_gen = wrap_gen;
-                ed.game.asset_gen += 1;
-            }
-            for msg in std::mem::take(&mut ed.game.assets.messages) {
-                ed.info(msg);
-            }
+            // Upstream's per-frame asset pump (downloads, worker decodes and mesh
+            // parses, material packs, wraps): the editor calls the same.
+            ed.game.poll_assets();
             if step && ed.game.play.is_some() {
                 // Headless fork: keys this frame (from `input`) go to the game, as the window's do.
                 ed.game_keys(ui.ctx());
@@ -777,11 +775,27 @@ impl Session {
     }
 
     /// Draws the 3D viewport + the game's GUI at `self.size` and reads it back.
-    fn render(&mut self) -> Result<Vec<u8>, String> {
+    fn render(&mut self, limit: Duration) -> Result<Vec<u8>, String> {
+        // Draw until what the picture needs has landed, as upstream's own
+        // screenshot (src/mcp/exec.rs mcp_poll_shot) waits for: downloads,
+        // texture decodes, draw-cache work, the sky and light grid, and the
+        // material packs, then a frame that draws them (bounded by `limit`).
+        let t = Instant::now();
         let mut full = self.frame(false, true);
-        // The sky and the light grid upload over a couple of frames.
-        for _ in 0..8 {
-            if !self.ed.game.lighting.sky_pending() && !self.ed.game.lighting.lightgrid_pending() {
+        let mut quiet = 0;
+        while t.elapsed() < limit {
+            let g = &self.ed.game;
+            let ready = !self.ed.place_loading()
+                && g.draw_cache.waiting.is_empty()
+                && rustudio_core::assets::content_queue_size() == 0
+                && !g.assets.busy()
+                && !g.textures.decoding()
+                && !g.lighting.sky_pending()
+                && !g.lighting.lightgrid_pending()
+                && rustudio_render::matpack::pending() == 0
+                && !(g.terrain_drawn.is_some() && g.terrain_params_dirty);
+            quiet = if ready { quiet + 1 } else { 0 };
+            if quiet >= 3 {
                 break;
             }
             std::thread::sleep(Duration::from_millis(5));

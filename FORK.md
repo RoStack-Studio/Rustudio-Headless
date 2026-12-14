@@ -51,6 +51,7 @@ Upstream is active, so every line we change in their files is a future conflict.
 | `crates/rustudio-core/src/studio_content.rs` | `RUSTUDIO_STUDIO_VERSION` installs a pinned build; `installed_version()` |
 | `src/file_sync/mod.rs` | `file_sync_write_back` re-reads the project tree after writing files, so a new instance's file is matched and later edits reach it (send upstream) |
 | `crates/rustudio-core/src/core_scripts.rs` | `warm(path)`: decodes the CoreScripts patch into its cache ahead of time (headless sessions do it after opening, so the first Play doesn't) |
+| `crates/rustudio-render/src/matpack.rs` | `pending()`: how many material/terrain packs are still loading, so a `--serve` screenshot waits for them (send upstream) |
 | `vendor/luau0-src/luau/CodeGen/src/lcodegen.cpp` | `luau_codegen_supported()` caches `isSupported()` (mlua asks on every call; it was ~6% of starting Play) |
 
 ## License
@@ -110,3 +111,15 @@ upstream's copyright notices.
   `headless/smoke.py`, run by `headless-image.yml` on pull requests. Verified: release build,
   `cargo test --lib -- headless save_guard`, smoke.py, and demo / screenshot / gpu_release /
   sync_export / play / step / input / profile with lavapipe.
+- **2026-12-14: complete first screenshots** (ours, headless.rs). Textures, terrain, sky and lights were
+  missing or wrong in `--serve` pictures: (1) the hand-copied per-frame asset pump missed 0.7+'s
+  worker-thread mesh parses (now calls upstream's `Game::poll_assets`); (2) a screenshot drew one
+  frame and read it back before material packs, the sky, the light grid and terrain textures landed
+  (now draws until they have, as upstream's MCP screenshot waits, bounded by `wait_assets`);
+  (3) automatic quality adapted to lavapipe's frame times, so pictures changed from one shot to
+  the next (pinned at 21, `RUSTUDIO_AUTO_QUALITY_LEVEL` overrides); (4) outside the image Studio's
+  content was never downloaded (`--serve` exits before the app's background install), so no sky,
+  material textures or default character (now installed before the ready line). Also: pipeline cache
+  as `Game::new`. Verified against `rustudio --headless --screenshot` on the fidelity corpus
+  (atmos, materials2 pixel-matching at the same camera) and a terrain/water/brick/wood/PointLight
+  place, first shot vs later shots.
