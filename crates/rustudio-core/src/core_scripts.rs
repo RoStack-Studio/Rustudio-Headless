@@ -267,6 +267,20 @@ pub fn prefetch(path: PathBuf) {
     });
 }
 
+/// Decodes the patch into the cache ahead of time (Headless fork: a headless
+/// session does it right after opening, so its first Play doesn't).
+pub fn warm(path: &Path) -> Result<(), String> {
+    let meta = std::fs::metadata(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let (mtime, len) = (meta.modified().ok(), meta.len());
+    let mut guard = PATCH_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    if guard.as_ref().is_some_and(|c| c.path == path && c.mtime == mtime && c.len == len) {
+        return Ok(());
+    }
+    let patch = read(path)?;
+    *guard = Some(CachedPatch { path: path.to_path_buf(), mtime, len, patch });
+    Ok(())
+}
+
 pub fn read(path: &Path) -> Result<Patch, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     decode(&bytes)

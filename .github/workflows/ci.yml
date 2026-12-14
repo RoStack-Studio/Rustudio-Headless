@@ -28,12 +28,12 @@ jobs:
   # Checks and tests run for branches and pull requests. A v* tag points at a
   # commit main already tested and built, so its run only publishes those artifacts.
   check:
-    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+    if: ${{ !startsWith(github.ref, 'refs/tags/') && (github.repository == 'rippelz/rustudio' || github.event_name != 'push' || github.ref == 'refs/heads/main') }}
     timeout-minutes: 55
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest] # headless fork: Linux only, the platform the image ships on
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
@@ -53,7 +53,7 @@ jobs:
 
   # macOS Apple Silicon (fast): runs on every PR and push to main.
   macos:
-    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+    if: ${{ (!startsWith(github.ref, 'refs/tags/')) && github.repository == 'rippelz/rustudio' }}
     timeout-minutes: 45
     runs-on: macos-latest
     steps:
@@ -64,7 +64,7 @@ jobs:
 
   # macOS Intel (slow 3-core VM): runs on main pushes only so PRs aren't blocked ~50 min.
   macos-intel:
-    if: ${{ github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/') }}
+    if: ${{ (github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/')) && github.repository == 'rippelz/rustudio' }}
     timeout-minutes: 60
     runs-on: macos-15-intel
     steps:
@@ -76,7 +76,7 @@ jobs:
   # rustudio.app for Apple Silicon and Intel in one (ad-hoc signed, not
   # notarized), built once on main pushes and reused by the v* tag release job.
   macos-app:
-    if: github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/')
+    if: ${{ (github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/')) && github.repository == 'rippelz/rustudio' }}
     timeout-minutes: 35
     runs-on: macos-latest
     permissions:
@@ -103,7 +103,7 @@ jobs:
   # Windows x64: the binary, api-dump.json beside it, and the licences.
   # Built once on main pushes and reused by the v* tag release job.
   linux-release:
-    if: github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/')
+    if: ${{ (github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/')) && github.repository == 'rippelz/rustudio' }}
     timeout-minutes: 25
     runs-on: ubuntu-22.04
     steps:
@@ -123,7 +123,7 @@ jobs:
           path: dist/*.tar.gz
 
   linux-arm64-release:
-    if: github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/')
+    if: ${{ (github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/')) && github.repository == 'rippelz/rustudio' }}
     timeout-minutes: 35
     runs-on: ubuntu-22.04-arm
     steps:
@@ -145,7 +145,7 @@ jobs:
   # Unsigned sideloadable iOS .ipa (aarch64-apple-ios); built once on main
   # pushes so iOS regressions are caught before tagging, and reused by v* tags.
   ios-release:
-    if: github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/')
+    if: ${{ (github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/')) && github.repository == 'rippelz/rustudio' }}
     timeout-minutes: 45
     runs-on: macos-latest
     steps:
@@ -176,7 +176,7 @@ jobs:
           path: target/ios/rustudio-*-ios.ipa
 
   windows-release:
-    if: github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/')
+    if: ${{ (github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/')) && github.repository == 'rippelz/rustudio' }}
     timeout-minutes: 30
     runs-on: windows-latest
     steps:
@@ -205,7 +205,7 @@ jobs:
   # and reused by v* tags; ships zero Roblox assets — start.sh fetches Studio
   # content on first run).
   web-release:
-    if: github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/')
+    if: ${{ (github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/')) && github.repository == 'rippelz/rustudio' }}
     timeout-minutes: 30
     runs-on: ubuntu-latest
     steps:
@@ -246,7 +246,7 @@ jobs:
   # This job never creates a release: one made here would be credited to
   # github-actions instead of its author.
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: ${{ (startsWith(github.ref, 'refs/tags/v')) && github.repository == 'rippelz/rustudio' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

@@ -862,9 +862,18 @@ impl Editor {
                 .collect();
             let before = crate::project_config::active();
             crate::project_config::set_active(Some(a.st.config.clone()));
+            let written = a.st.log.len();
             a.st.write_marks(&mut self.game.doc, kept);
             crate::project_config::set_active(before);
             // New instances written to files are synced instances now.
+            // Headless fork: re-read the tree first when files were written, so
+            // a new instance's own file is in it and later edits reach that file
+            // (the tree read at attach doesn't have it; send upstream).
+            if a.st.log.len() != written {
+                if let Some(tree) = a.st.read_tree() {
+                    a.tree = tree;
+                }
+            }
             if !a.st.log.is_empty() {
                 a.st.map = plan::match_map(&self.game.doc, &a.tree);
             }

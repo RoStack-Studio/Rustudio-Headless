@@ -75,6 +75,38 @@ and GUIs, without Wine.
   passes, 3D ray stack, and 2D GUI inspection), and command-line captures
   ([docs/PROFILING.md](docs/PROFILING.md)).
 
+## Headless server (`rustudio --serve`)
+
+This fork adds a windowless command server for automation, CI and agents:
+one long-lived process per session, no window, no display server, and no GPU
+until the first screenshot. It reads one JSON command per line on stdin and
+writes one JSON reply per line on stdout (Linux only).
+
+```sh
+docker build -f headless/Dockerfile -t rustudio-headless .
+docker run -i --rm rustudio-headless
+# or, from a release build:
+VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json RUSTUDIO_NO_AUDIO=1 rustudio --serve
+```
+
+```json
+{"cmd":"version"}
+{"cmd":"open","path":"/work/place.rbxl"}
+{"cmd":"luau","code":"local p = Instance.new('Part'); p.Parent = workspace; return #workspace:GetChildren()"}
+{"cmd":"play"}
+{"cmd":"step","seconds":2}
+{"cmd":"screenshot","path":"/work/shot.png"}
+{"cmd":"stop"}
+{"cmd":"save","path":"/work/place.rbxl"}
+```
+
+Commands cover places (open, new, save, with a guard against overwriting a
+file that wasn't read completely), Luau in edit / server / client, Play and
+Run with fixed-step game time, keyboard and mouse input, profiling,
+screenshots, Output, stats and File Sync. The full reference is
+[headless/PROTOCOL.md](headless/PROTOCOL.md); how the fork tracks upstream is
+in [FORK.md](FORK.md).
+
 ## Install
 
 Download the latest build from the

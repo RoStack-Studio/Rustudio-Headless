@@ -65,6 +65,11 @@ pub fn install_dir() -> PathBuf {
     crate::paths::data().join("rustudio/studio")
 }
 
+/// The Studio build the downloaded content is from (`version-…`), if any.
+pub fn installed_version() -> Option<String> {
+    std::fs::read_to_string(install_dir().join(MARKER)).ok().map(|s| s.trim().to_string())
+}
+
 /// The downloaded Studio root, when a complete download is there.
 pub fn installed() -> Option<PathBuf> {
     let d = install_dir();
@@ -606,14 +611,28 @@ pub fn install(_progress: &dyn Fn(&str)) -> Result<String, String> {
 #[cfg(not(target_arch = "wasm32"))]
 pub fn install(progress: &dyn Fn(&str)) -> Result<String, String> {
     let agent = agent();
-    let v: serde_json::Value = serde_json::from_slice(&get(&agent, VERSION_URL, None)?)
-        .map_err(|e| format!("version answer: {e}"))?;
-    let version = v["clientVersionUpload"]
-        .as_str()
-        .and_then(studio_version)
-        .ok_or("version answer has no clientVersionUpload")?
-        .to_string();
-    progress(&format!("Studio {} ({version})", v["version"].as_str().unwrap_or("?")));
+    // Headless fork: RUSTUDIO_STUDIO_VERSION=version-… installs that exact
+    // build (pinned releases) instead of whatever Roblox ships today.
+    let version = match std::env::var("RUSTUDIO_STUDIO_VERSION") {
+        Ok(pinned) if !pinned.trim().is_empty() => {
+            let pinned = studio_version(pinned.trim())
+                .ok_or_else(|| format!("RUSTUDIO_STUDIO_VERSION {pinned:?} isn't a version-… hash"))?
+                .to_string();
+            progress(&format!("Studio {pinned} (pinned)"));
+            pinned
+        }
+        _ => {
+            let v: serde_json::Value = serde_json::from_slice(&get(&agent, VERSION_URL, None)?)
+                .map_err(|e| format!("version answer: {e}"))?;
+            let version = v["clientVersionUpload"]
+                .as_str()
+                .and_then(studio_version)
+                .ok_or("version answer has no clientVersionUpload")?
+                .to_string();
+            progress(&format!("Studio {} ({version})", v["version"].as_str().unwrap_or("?")));
+            version
+        }
+    };
 
     let dest = install_dir();
     if std::fs::read_to_string(dest.join(MARKER)).is_ok_and(|s| s.trim() == format!("{version} {CONTENT_REVISION}")) {

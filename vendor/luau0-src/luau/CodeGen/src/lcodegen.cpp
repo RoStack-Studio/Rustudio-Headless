@@ -10,7 +10,10 @@
 
 int luau_codegen_supported()
 {
-    return Luau::CodeGen::isSupported();
+    // Headless fork: the answer never changes in a process (build layout + CPU features), and mlua asks
+    // on every call into Luau; isSupported() was ~6% of starting Play.
+    static const int supported = Luau::CodeGen::isSupported() ? 1 : 0;
+    return supported;
 }
 
 void luau_codegen_create(lua_State* L)

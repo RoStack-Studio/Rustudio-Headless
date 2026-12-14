@@ -76,6 +76,8 @@ pub mod drafts_panel;
 pub mod live_drafts;
 pub mod live_sync;
 pub mod mcp;
+#[cfg(target_os = "linux")]
+pub mod headless; // headless fork (Linux only): `--serve` (src/headless.rs)
 pub mod assistant;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod file_sync;
@@ -608,6 +610,11 @@ pub fn run() -> eframe::Result<()> {
     rustudio_core::load_trace::init();
     // First: a panic or fatal signal from here on leaves a report.
     rustudio_core::crash::install();
+    // Headless fork: windowless JSON command server (src/headless.rs, Linux only).
+    #[cfg(target_os = "linux")]
+    if std::env::args().nth(1).as_deref() == Some("--serve") {
+        std::process::exit(headless::serve());
+    }
     // Studio's installations of the engine's start-up hooks (the plugin API
     // domain; see src/studio_hooks.rs). Before any command below makes a
     // runtime, so the engine's tables have the registered members.
